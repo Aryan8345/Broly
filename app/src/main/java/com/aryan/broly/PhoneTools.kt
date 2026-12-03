@@ -127,10 +127,10 @@ object PhoneTools {
     suspend fun execute(ctx: Context, name: String, input: JSONObject): String {
         return when (name) {
             "open_app" -> openApp(ctx, input.optString("name")).let { r ->
-                if (r.startsWith("Opened")) { delay(1500); r + "\n\n" + screenOrNote() } else r
+                if (r.startsWith("Opened")) { delay(1100); r + "\n\n" + screenOrNote() } else r
             }
             "list_apps" -> listApps(ctx, input.optString("query"))
-            "get_screen" -> { delay(250); screenOrNote() }
+            "get_screen" -> { delay(120); screenOrNote() }
             "tap" -> withA { it.tapElement(input.optInt("id", -1)) }.after()
             "tap_text" -> withA { it.tapText(input.optString("text")) }.after()
             "tap_xy" -> withA { it.tapAt(input.optInt("x").toFloat(), input.optInt("y").toFloat()) }.after()
@@ -193,7 +193,7 @@ object PhoneTools {
 
     private suspend fun String.after(): String {
         if (this == A11Y_OFF) return this
-        delay(900)
+        delay(600)
         return this + "\n\nScreen now:\n" + screenOrNote()
     }
 

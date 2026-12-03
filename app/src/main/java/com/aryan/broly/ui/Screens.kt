@@ -91,6 +91,7 @@ import com.aryan.broly.Claude
 import com.aryan.broly.Gemini
 import com.aryan.broly.Memory
 import com.aryan.broly.Mode
+import com.aryan.broly.NaturalVoice
 import com.aryan.broly.Perms
 import com.aryan.broly.Prefs
 import com.aryan.broly.Role
@@ -718,6 +719,51 @@ private fun SettingsScreen(back: () -> Unit) {
                 onCheckedChange = { voice = it; Prefs.voiceReplies = it },
                 colors = SwitchDefaults.colors(checkedTrackColor = Red, checkedThumbColor = Color.White)
             )
+        }
+        Spacer(Modifier.height(6.dp))
+        var natural by remember { mutableStateOf(Prefs.naturalVoice) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Panel)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Natural AI voice", style = MaterialTheme.typography.bodyLarge)
+                Text("Human-like Gemini voice (free, needs the Gemini key). Falls back to the phone voice if it fails.",
+                    style = MaterialTheme.typography.labelSmall, color = Faint)
+            }
+            Switch(
+                checked = natural,
+                onCheckedChange = { natural = it; Prefs.naturalVoice = it },
+                colors = SwitchDefaults.colors(checkedTrackColor = Red, checkedThumbColor = Color.White)
+            )
+        }
+        if (natural) {
+            var voiceName by remember { mutableStateOf(Prefs.voiceName) }
+            var voiceModel by remember { mutableStateOf(Prefs.voiceModel) }
+            var previewing by remember { mutableStateOf(false) }
+            Section("VOICE CHARACTER")
+            NaturalVoice.VOICES.forEach { (id, label) ->
+                ChoiceRow(label, voiceName == id) { voiceName = id; Prefs.voiceName = id }
+            }
+            Section("VOICE SPEED VS QUALITY")
+            NaturalVoice.QUALITIES.forEach { (id, label) ->
+                ChoiceRow(label, voiceModel == id) { voiceModel = id; Prefs.voiceModel = id }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                enabled = !previewing && Prefs.geminiKey.isNotBlank(),
+                onClick = {
+                    previewing = true
+                    scope.launch {
+                        Speaker.speak("Good evening, Aryan. All systems are online, and yes, I noticed it's past midnight again.")
+                        previewing = false
+                    }
+                }
+            ) { Text(if (previewing) "Speaking…" else "Preview voice", color = Color.White) }
         }
 
         Section("TIPS")

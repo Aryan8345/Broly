@@ -2,6 +2,10 @@ package com.aryan.broly
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
+import android.content.Intent
+import android.os.PowerManager
+import android.os.SystemClock
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -28,12 +32,39 @@ class BrolyAccessibilityService : AccessibilityService() {
 
     private val nodes = mutableListOf<AccessibilityNodeInfo>()
 
+    private var lastKick = 0L
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        keepListenerAlive()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        keepListenerAlive()
+    }
+
+    /**
+     * Android only lets a microphone service start while the app is on screen. This service runs
+     * permanently (even after reboot), so when the "Hey Broly" listener has been killed it flashes an
+     * invisible activity for a split second to restart it — no need to open the app yourself.
+     */
+    private fun keepListenerAlive() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastKick < 15_000) return
+        lastKick = now
+        if (!Prefs.wakeEnabled || BrolyService.running || !Perms.mic(this)) return
+        val power = getSystemService(PowerManager::class.java)
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!power.isInteractive || keyguard.isKeyguardLocked) return
+        runCatching {
+            startActivity(
+                Intent(this, KickActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
+            )
+        }
+    }
 
     override fun onInterrupt() {}
 

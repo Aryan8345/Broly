@@ -73,8 +73,21 @@ object Prefs {
     val activeKey: String get() = if (usingGemini) geminiKey else apiKey
 
     var wakeEnabled: Boolean
-        get() = sp.getBoolean("wake_enabled", false)
+        get() = sp.getBoolean("wake_enabled", true)
         set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
+
+    /** Human-like Gemini voice instead of the phone's robotic one. */
+    var naturalVoice: Boolean
+        get() = sp.getBoolean("natural_voice", true)
+        set(v) = sp.edit().putBoolean("natural_voice", v).apply()
+
+    var voiceName: String
+        get() = sp.getString("voice_name", "Charon") ?: "Charon"
+        set(v) = sp.edit().putString("voice_name", v).apply()
+
+    var voiceModel: String
+        get() = sp.getString("voice_model", "gemini-3.8-flash-lite-tts") ?: "gemini-3.8-flash-lite-tts"
+        set(v) = sp.edit().putString("voice_model", v).apply()
 
     var voiceReplies: Boolean
         get() = sp.getBoolean("voice_replies", true)
@@ -130,10 +143,14 @@ object Bus {
 object Speaker : TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ready = false
+    private var appCtx: Context? = null
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
     fun init(ctx: Context) {
-        tts = TextToSpeech(ctx.applicationContext, this)
+        appCtx = ctx.applicationContext
+        val google = "com.google.android.tts"
+        val hasGoogle = runCatching { ctx.packageManager.getPackageInfo(google, 0) }.isSuccess
+        tts = if (hasGoogle) TextToSpeech(ctx.applicationContext, this, google) else TextToSpeech(ctx.applicationContext, this)
     }
 
     override fun onInit(status: Int) {
@@ -151,11 +168,19 @@ object Speaker : TextToSpeech.OnInitListener {
 
     fun applyLanguage() {
         val t = tts ?: return
-        val result = t.setLanguage(Locale.forLanguageTag(Prefs.language))
+        val locale = Locale.forLanguageTag(Prefs.language)
+        val result = t.setLanguage(locale)
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
             t.setLanguage(Locale.US)
         }
-        t.setSpeechRate(1.05f)
+        // Pick the most natural installed voice for this language (network voices sound best).
+        runCatching {
+            val best = t.voices
+                ?.filter { it.locale.language == locale.language && !it.features.contains("notInstalled") }
+                ?.maxWithOrNull(compareBy({ it.quality }, { if (it.locale.country == locale.country) 1 else 0 }, { if (it.isNetworkConnectionRequired) 1 else 0 }))
+            if (best != null) t.voice = best
+        }
+        t.setSpeechRate(1.08f)
     }
 
     private fun finish(id: String?) {
@@ -163,8 +188,20 @@ object Speaker : TextToSpeech.OnInitListener {
     }
 
     suspend fun speak(text: String) {
+        if (text.isBlank()) return
+        val ctx = appCtx
+        if (ctx != null && Prefs.naturalVoice && Prefs.geminiKey.isNotBlank()) {
+            try {
+                NaturalVoice.speak(ctx, text)
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Free-tier limit or network issue: fall back to the phone's voice.
+            }
+        }
         val t = tts ?: return
-        if (!ready || text.isBlank()) return
+        if (!ready) return
         val id = UUID.randomUUID().toString()
         val done = CompletableDeferred<Unit>()
         pending[id] = done
@@ -174,6 +211,7 @@ object Speaker : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
+        NaturalVoice.stop()
         tts?.stop()
         pending.values.forEach { it.complete(Unit) }
         pending.clear()

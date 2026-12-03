@@ -58,11 +58,39 @@ object Gemini {
         JSONArray().put(JSONObject().put("functionDeclarations", decls))
     }
 
+    private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+
+    @Volatile
+    private var thinkingConfigOk = true
+
+    /** Sends a request; on overload or rate limit it retries, then falls back to Flash-Lite. */
     suspend fun send(apiKey: String, model: String, system: String, contents: JSONArray, useTools: Boolean = true): JSONObject {
+        val attempts = if (model == FALLBACK_MODEL) listOf(model, model) else listOf(model, model, FALLBACK_MODEL)
+        var last: Exception? = null
+        for ((i, m) in attempts.withIndex()) {
+            try {
+                return sendOnce(apiKey, m, system, contents, useTools)
+            } catch (e: RetryableException) {
+                last = e
+                kotlinx.coroutines.delay(if (i == 0) 700 else 300)
+            }
+        }
+        throw IOException(last?.message ?: "Gemini is busy. Try again in a moment.")
+    }
+
+    private class RetryableException(msg: String) : IOException(msg)
+
+    private suspend fun sendOnce(apiKey: String, model: String, system: String, contents: JSONArray, useTools: Boolean): JSONObject {
+        val gen = JSONObject().put("maxOutputTokens", 2048)
+        if (thinkingConfigOk) {
+            // Less "thinking" = much faster replies. 3.8 Flash's lowest level is "low"; others support "minimal".
+            val level = if (model.contains("3.8")) "low" else "minimal"
+            gen.put("thinkingConfig", JSONObject().put("thinkingLevel", level))
+        }
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             .put("contents", contents)
-            .put("generationConfig", JSONObject().put("maxOutputTokens", 2048))
+            .put("generationConfig", gen)
         if (useTools) body.put("tools", tools)
         val payload = withContext(Dispatchers.Default) { body.toString() }
 
@@ -74,6 +102,11 @@ object Gemini {
             .build()
 
         val (code, text) = http.newCall(request).await()
+        if (code == 400 && thinkingConfigOk && text.contains("thinking", ignoreCase = true)) {
+            thinkingConfigOk = false
+            return sendOnce(apiKey, model, system, contents, useTools)
+        }
+        if (code == 429 || code == 500 || code == 503 || code == 504) throw RetryableException(friendlyError(code, text))
         if (code !in 200..299) throw IOException(friendlyError(code, text))
         return JSONObject(text)
     }
