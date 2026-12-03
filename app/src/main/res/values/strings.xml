@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Broly</string>
+    <string name="tile_label">Hey Broly</string>
+    <string name="accessibility_desc">Lets Broly read what is on your screen and tap, type, scroll and swipe for you when you give it a command.</string>
+</resources>
