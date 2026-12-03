@@ -17,7 +17,7 @@ The Setup screen walks you through 7 steps:
 
 | Step | Why |
 |---|---|
-| Claude API key | Broly's brain. Create one at console.anthropic.com. It is stored only on the phone. |
+| AI key | Broly's brain. **Gemini (default, free tier):** get a key at aistudio.google.com → Get API key. **Claude (paid):** console.anthropic.com. You can switch in Settings, and the key is stored only on the phone. |
 | Microphone | Hears the wake word and your commands |
 | Notifications | Android requires a notification while it listens |
 | Contacts, calls & SMS | "Call Mom", "text Rahul" |
@@ -50,7 +50,7 @@ The first time you turn on **Always listening**, Broly downloads a 36 MB offline
 Say **"Hey Broly, stop"** (or "ruko") to cancel a task in the middle.
 
 ## Notes
-- Cost: each command is a few Claude API calls. Haiku is the cheapest, Sonnet is the default, Opus is the smartest. You can switch in Settings.
+- Cost: Gemini's free tier costs nothing, but it has daily request limits. With Claude, each command is a few paid API calls. You can switch between them in Settings.
 - Broly asks before anything involving money, deleting data or posting publicly. You can change this in `Brain.kt` → `systemPrompt()`.
 - The wake word is matched to sound-alikes ("brawley", "brolly", "bro lee") because "Broly" isn't an English word. You can edit the list in `WakeEngine.kt`.
 - After the phone restarts, open Broly once. Android only lets an app start background listening while it is on screen.

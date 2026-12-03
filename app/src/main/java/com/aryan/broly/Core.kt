@@ -54,6 +54,24 @@ object Prefs {
         get() = sp.getString("model", MODELS.first().first) ?: MODELS.first().first
         set(v) = sp.edit().putString("model", v).apply()
 
+    /** "gemini" (free tier) or "claude". */
+    var provider: String
+        get() = sp.getString("provider", "gemini") ?: "gemini"
+        set(v) = sp.edit().putString("provider", v).apply()
+
+    var geminiKey: String
+        get() = sp.getString("gemini_key", "") ?: ""
+        set(v) = sp.edit().putString("gemini_key", v.trim()).apply()
+
+    var geminiModel: String
+        get() = sp.getString("gemini_model", GEMINI_MODELS.first().first) ?: GEMINI_MODELS.first().first
+        set(v) = sp.edit().putString("gemini_model", v).apply()
+
+    val usingGemini: Boolean get() = provider == "gemini"
+
+    /** Key for whichever AI is selected. */
+    val activeKey: String get() = if (usingGemini) geminiKey else apiKey
+
     var wakeEnabled: Boolean
         get() = sp.getBoolean("wake_enabled", false)
         set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
@@ -70,6 +88,12 @@ object Prefs {
         "claude-sonnet-5-5" to "Sonnet 5.5 — smart and fast (recommended)",
         "claude-haiku-5-5" to "Haiku 5.5 — fastest and cheapest",
         "claude-opus-5-5" to "Opus 5.5 — smartest, slower",
+    )
+
+    val GEMINI_MODELS = listOf(
+        "gemini-3.8-flash" to "Gemini 3.8 Flash — smart, free tier (recommended)",
+        "gemini-3.6-flash" to "Gemini 3.6 Flash — free tier",
+        "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite — fastest, highest free limits",
     )
 
     val LANGUAGES = listOf(

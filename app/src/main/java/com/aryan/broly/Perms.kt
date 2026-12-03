@@ -42,7 +42,7 @@ object Perms {
     }
 
     fun missing(ctx: Context): Int = listOf(
-        Prefs.apiKey.isNotBlank(),
+        Prefs.activeKey.isNotBlank(),
         mic(ctx),
         notifications(ctx),
         phone(ctx),

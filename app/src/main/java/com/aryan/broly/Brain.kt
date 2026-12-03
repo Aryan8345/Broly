@@ -84,7 +84,63 @@ object Brain {
         else -> Mode.IDLE
     }
 
-    private suspend fun run(ctx: Context, text: String): String {
+    private suspend fun run(ctx: Context, text: String): String =
+        if (Prefs.usingGemini) runGemini(ctx, text) else runClaude(ctx, text)
+
+    private suspend fun useTool(ctx: Context, name: String, input: JSONObject): String {
+        val label = PhoneTools.describe(name, input)
+        Bus.add(Role.ACTION, label)
+        Overlay.update(label)
+        return try {
+            PhoneTools.execute(ctx, name, input)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "Error: ${e.message}"
+        }
+    }
+
+    private suspend fun runGemini(ctx: Context, text: String): String {
+        val key = Prefs.geminiKey
+        if (key.isBlank()) throw IllegalStateException("Add your free Gemini API key in Broly's Settings first.")
+
+        val contents = JSONArray()
+        history.forEach {
+            val t = it.optString("content")
+            contents.put(if (it.optString("role") == "assistant") Gemini.modelText(t) else Gemini.userText(t))
+        }
+        contents.put(Gemini.userText(text))
+
+        for (step in 0 until MAX_STEPS) {
+            val resp = Gemini.send(key, Prefs.geminiModel, systemPrompt(), contents)
+            val content = Gemini.firstContent(resp)
+            contents.put(content)
+            val calls = Gemini.functionCalls(content)
+            if (calls.isEmpty()) {
+                val said = Gemini.textOf(content)
+                remember(text, said)
+                return said
+            }
+            val parts = JSONArray()
+            for (call in calls) {
+                val name = call.optString("name")
+                val output = useTool(ctx, name, call.optJSONObject("args") ?: JSONObject())
+                parts.put(
+                    JSONObject().put(
+                        "functionResponse",
+                        JSONObject().put("name", name).put("response", JSONObject().put("result", output))
+                    )
+                )
+            }
+            contents.put(JSONObject().put("role", "user").put("parts", parts))
+            Overlay.update("Thinking…")
+        }
+        val giveUp = "That took too many steps, so I stopped. Try breaking it into smaller commands."
+        remember(text, giveUp)
+        return giveUp
+    }
+
+    private suspend fun runClaude(ctx: Context, text: String): String {
         val key = Prefs.apiKey
         if (key.isBlank()) throw IllegalStateException("Add your Claude API key in Broly's Settings first.")
 
@@ -109,18 +165,7 @@ object Brain {
 
             val results = JSONArray()
             for (use in toolUses) {
-                val name = use.optString("name")
-                val input = use.optJSONObject("input") ?: JSONObject()
-                val label = PhoneTools.describe(name, input)
-                Bus.add(Role.ACTION, label)
-                Overlay.update(label)
-                val output = try {
-                    PhoneTools.execute(ctx, name, input)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    "Error: ${e.message}"
-                }
+                val output = useTool(ctx, use.optString("name"), use.optJSONObject("input") ?: JSONObject())
                 results.put(
                     JSONObject()
                         .put("type", "tool_result")

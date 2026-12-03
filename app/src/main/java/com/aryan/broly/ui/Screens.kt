@@ -88,6 +88,7 @@ import com.aryan.broly.BrolyService
 import com.aryan.broly.Bus
 import com.aryan.broly.ChatLine
 import com.aryan.broly.Claude
+import com.aryan.broly.Gemini
 import com.aryan.broly.Memory
 import com.aryan.broly.Mode
 import com.aryan.broly.Perms
@@ -100,7 +101,7 @@ private enum class Screen { HOME, SETUP, SETTINGS }
 
 @Composable
 fun BrolyRoot(resumeTick: Int) {
-    var screen by remember { mutableStateOf(if (Prefs.apiKey.isBlank()) Screen.SETUP else Screen.HOME) }
+    var screen by remember { mutableStateOf(if (Prefs.activeKey.isBlank()) Screen.SETUP else Screen.HOME) }
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
     Box(
         Modifier
@@ -440,8 +441,12 @@ private fun SetupScreen(resumeTick: Int, back: () -> Unit, openSettings: () -> U
 
     val steps = remember(resumeTick, refresh) {
         listOf(
-            Step("Claude API key", "Broly's brain. Paste your key from console.anthropic.com.",
-                Prefs.apiKey.isNotBlank(), "Add") { openSettings() },
+            Step(
+                if (Prefs.usingGemini) "Gemini API key (free)" else "Claude API key",
+                if (Prefs.usingGemini) "Broly's brain. Get a free key at aistudio.google.com → Get API key."
+                else "Broly's brain. Paste your key from console.anthropic.com.",
+                Prefs.activeKey.isNotBlank(), "Add"
+            ) { openSettings() },
             Step("Microphone", "To hear “Hey Broly” and your commands.",
                 Perms.mic(ctx), "Allow") { request.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) },
             Step("Notifications", "Android requires a notification while Broly listens in the background.",
@@ -559,9 +564,11 @@ private fun Context.safeStart(intent: Intent) {
 @Composable
 private fun SettingsScreen(back: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var key by remember { mutableStateOf(Prefs.apiKey) }
+    var provider by remember { mutableStateOf(Prefs.provider) }
+    val gemini = provider == "gemini"
+    var key by remember(provider) { mutableStateOf(if (gemini) Prefs.geminiKey else Prefs.apiKey) }
     var showKey by remember { mutableStateOf(false) }
-    var model by remember { mutableStateOf(Prefs.model) }
+    var model by remember(provider) { mutableStateOf(if (gemini) Prefs.geminiModel else Prefs.model) }
     var language by remember { mutableStateOf(Prefs.language) }
     var voice by remember { mutableStateOf(Prefs.voiceReplies) }
     var testResult by remember { mutableStateOf<String?>(null) }
@@ -577,12 +584,24 @@ private fun SettingsScreen(back: () -> Unit) {
     ) {
         Header("SETTINGS", back)
 
-        Section("CLAUDE API KEY")
+        Section("BRAIN")
+        ChoiceRow("Gemini — free tier, good for testing", gemini) {
+            provider = "gemini"; Prefs.provider = "gemini"; testResult = null
+        }
+        ChoiceRow("Claude — paid API, smartest", !gemini) {
+            provider = "claude"; Prefs.provider = "claude"; testResult = null
+        }
+
+        Section(if (gemini) "GEMINI API KEY" else "CLAUDE API KEY")
         OutlinedTextField(
             value = key,
-            onValueChange = { key = it; Prefs.apiKey = it; testResult = null },
+            onValueChange = {
+                key = it
+                if (gemini) { Prefs.geminiKey = it } else { Prefs.apiKey = it }
+                testResult = null
+            },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("sk-ant-…", color = Faint) },
+            placeholder = { Text(if (gemini) "AIza…" else "sk-ant-…", color = Faint) },
             singleLine = true,
             visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -595,7 +614,8 @@ private fun SettingsScreen(back: () -> Unit) {
             colors = fieldColors()
         )
         Text(
-            "Stored only on this phone. Get one at console.anthropic.com → API keys.",
+            if (gemini) "Stored only on this phone. Free key: aistudio.google.com → Get API key."
+            else "Stored only on this phone. Get one at console.anthropic.com → API keys.",
             style = MaterialTheme.typography.labelSmall,
             color = Faint,
             modifier = Modifier.padding(top = 6.dp)
@@ -609,7 +629,7 @@ private fun SettingsScreen(back: () -> Unit) {
                     testResult = null
                     scope.launch {
                         testResult = try {
-                            "✓ " + Claude.ping(key.trim(), model)
+                            "✓ " + (if (gemini) Gemini.ping(key.trim(), model) else Claude.ping(key.trim(), model))
                         } catch (e: Exception) {
                             "✗ " + (e.message ?: "Failed")
                         }
@@ -671,8 +691,11 @@ private fun SettingsScreen(back: () -> Unit) {
         }
 
         Section("MODEL")
-        Prefs.MODELS.forEach { (id, label) ->
-            ChoiceRow(label, model == id) { model = id; Prefs.model = id }
+        (if (gemini) Prefs.GEMINI_MODELS else Prefs.MODELS).forEach { (id, label) ->
+            ChoiceRow(label, model == id) {
+                model = id
+                if (gemini) { Prefs.geminiModel = id } else { Prefs.model = id }
+            }
         }
 
         Section("LANGUAGE")
